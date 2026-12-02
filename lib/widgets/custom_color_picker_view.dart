@@ -1,23 +1,29 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Flutter port of the Android `CustomColorPickerView`.
+enum _DragRegion { square, hue, alpha }
+
+/// Flutter port of the Android `CustomColorPickerView` with a modern, compact
+/// Material 3 aesthetic.
 ///
-/// Draws the same three interactive regions:
-///  1. Saturation / Value square (white -> pure hue, overlaid with black)
-///  2. Vertical hue spectrum bar
-///  3. Horizontal alpha bar over a checkerboard pattern
+/// Draws three interactive regions:
+///  1. Saturation / Value panel (white -> pure hue, overlaid with black)
+///  2. Vertical hue spectrum capsule bar
+///  3. Horizontal alpha capsule bar over a clipped checkerboard pattern
 ///
-/// Dragging any region updates HSV/alpha and reports the packed ARGB color.
+/// Dragging locks onto the initial region until release for smooth edge/corner
+/// control, updating HSV/alpha and reporting the packed ARGB color.
 class CustomColorPickerView extends StatefulWidget {
-  static const double viewHeight = 350;
+  static const double viewHeight = 210;
 
   final int color;
+  final double height;
   final ValueChanged<int> onColorChanged;
 
   const CustomColorPickerView({
     super.key,
     required this.color,
     required this.onColorChanged,
+    this.height = viewHeight,
   });
 
   @override
@@ -25,15 +31,16 @@ class CustomColorPickerView extends StatefulWidget {
 }
 
 class CustomColorPickerViewState extends State<CustomColorPickerView> {
-  static const double _padding = 12;
-  static const double _hueBarWidth = 20;
+  static const double _padding = 10;
+  static const double _gap = 12;
+  static const double _hueBarWidth = 22;
   static const double _alphaBarHeight = 20;
-  static const double _pointerRadius = 10;
 
   double _hue = 0;
   double _sat = 1;
   double _val = 1;
   int _alpha = 255;
+  _DragRegion? _activeRegion;
 
   @override
   void initState() {
@@ -61,27 +68,55 @@ class CustomColorPickerViewState extends State<CustomColorPickerView> {
     _hue = hsv.hue;
     _sat = hsv.saturation;
     _val = hsv.value;
-    _alpha = Color(color).alpha;
+    _alpha = (color >> 24) & 0xFF;
   }
 
   int _currentColor() {
     return HSVColor.fromAHSV(_alpha / 255, _hue, _sat, _val).toColor().value;
   }
 
-  void _handleDrag(Offset local, Size size) {
-    final g = _geometry(size);
-    final x = local.dx;
-    final y = local.dy;
+  _DragRegion? _hitTestRegion(Offset local, _PickerGeometry g) {
+    const slop = 6.0;
+    if (g.hueBar.inflate(slop).contains(local)) return _DragRegion.hue;
+    if (g.alphaBar.inflate(slop).contains(local)) return _DragRegion.alpha;
+    if (g.square.inflate(slop).contains(local)) return _DragRegion.square;
+    return null;
+  }
 
-    if (y >= g.square.top && y <= g.square.bottom) {
-      if (x >= g.square.left && x <= g.square.right) {
-        _sat = _clamp((x - g.square.left) / g.square.width);
-        _val = 1 - _clamp((y - g.square.top) / g.square.height);
-      } else if (x >= g.hueBar.left && x <= g.hueBar.right) {
-        _hue = 360 * _clamp((y - g.hueBar.top) / g.hueBar.height);
-      }
-    } else if (y >= g.alphaBar.top && y <= g.alphaBar.bottom) {
-      _alpha = (_clamp((x - g.alphaBar.left) / g.alphaBar.width) * 255).round();
+  void _onPanDown(Offset local, Size size) {
+    final g = _geometry(size);
+    final region = _hitTestRegion(local, g);
+    if (region == null) return;
+    _activeRegion = region;
+    _applyDrag(local, g, region);
+  }
+
+  void _onPanUpdate(Offset local, Size size) {
+    final region = _activeRegion;
+    if (region == null) return;
+    _applyDrag(local, _geometry(size), region);
+  }
+
+  void _onPanEnd() {
+    if (_activeRegion != null) {
+      setState(() => _activeRegion = null);
+    }
+  }
+
+  void _applyDrag(Offset local, _PickerGeometry g, _DragRegion region) {
+    switch (region) {
+      case _DragRegion.square:
+        _sat = _clamp((local.dx - g.square.left) / g.square.width);
+        _val = 1 - _clamp((local.dy - g.square.top) / g.square.height);
+        break;
+      case _DragRegion.hue:
+        _hue = 360 * _clamp((local.dy - g.hueBar.top) / g.hueBar.height);
+        break;
+      case _DragRegion.alpha:
+        _alpha =
+            (_clamp((local.dx - g.alphaBar.left) / g.alphaBar.width) * 255)
+                .round();
+        break;
     }
 
     final color = _currentColor();
@@ -92,19 +127,19 @@ class CustomColorPickerViewState extends State<CustomColorPickerView> {
   static double _clamp(double value) => value.clamp(0.0, 1.0).toDouble();
 
   static _PickerGeometry _geometry(Size size) {
-    final squareHeight = size.height - _alphaBarHeight - 2 * _padding;
-    final squareWidth = size.width - _hueBarWidth - 2 * _padding;
+    final squareHeight = size.height - _alphaBarHeight - _gap - 2 * _padding;
+    final squareWidth = size.width - _hueBarWidth - _gap - 2 * _padding;
     final square = Rect.fromLTWH(_padding, _padding, squareWidth, squareHeight);
     final hueBar = Rect.fromLTWH(
-      _padding + squareWidth + _padding,
+      _padding + squareWidth + _gap,
       _padding,
       _hueBarWidth,
       squareHeight,
     );
     final alphaBar = Rect.fromLTWH(
       _padding,
-      _padding + squareHeight + _padding,
-      squareWidth + _hueBarWidth + _padding,
+      _padding + squareHeight + _gap,
+      squareWidth + _gap + _hueBarWidth,
       _alphaBarHeight,
     );
     return _PickerGeometry(square, hueBar, alphaBar);
@@ -112,18 +147,20 @@ class CustomColorPickerViewState extends State<CustomColorPickerView> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final size = Size(constraints.maxWidth, CustomColorPickerView.viewHeight);
+        final size = Size(constraints.maxWidth, widget.height);
         return SizedBox(
           width: double.infinity,
-          height: CustomColorPickerView.viewHeight,
+          height: widget.height,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onPanDown: (details) => _handleDrag(details.localPosition, size),
-            onPanUpdate: (details) => _handleDrag(details.localPosition, size),
+            onPanDown: (details) => _onPanDown(details.localPosition, size),
+            onPanUpdate: (details) => _onPanUpdate(details.localPosition, size),
+            onPanEnd: (_) => _onPanEnd(),
+            onPanCancel: _onPanEnd,
             child: CustomPaint(
               size: size,
               painter: _ColorPickerPainter(
@@ -131,8 +168,9 @@ class CustomColorPickerViewState extends State<CustomColorPickerView> {
                 sat: _sat,
                 val: _val,
                 alpha: _alpha,
-                outline: theme.colorScheme.outline,
-                surfaceVariant: theme.colorScheme.surfaceContainerHighest,
+                activeRegion: _activeRegion,
+                outline: colorScheme.outlineVariant,
+                surfaceVariant: colorScheme.surfaceContainerHighest,
               ),
             ),
           ),
@@ -155,6 +193,7 @@ class _ColorPickerPainter extends CustomPainter {
   final double sat;
   final double val;
   final int alpha;
+  final _DragRegion? activeRegion;
   final Color outline;
   final Color surfaceVariant;
 
@@ -163,6 +202,7 @@ class _ColorPickerPainter extends CustomPainter {
     required this.sat,
     required this.val,
     required this.alpha,
+    required this.activeRegion,
     required this.outline,
     required this.surfaceVariant,
   });
@@ -175,8 +215,21 @@ class _ColorPickerPainter extends CustomPainter {
     final alphaBar = g.alphaBar;
     if (square.width <= 0 || square.height <= 0) return;
 
-    // 1. Saturation / Value square.
+    final squareRRect =
+        RRect.fromRectAndRadius(square, const Radius.circular(14));
+    final hueRRect = RRect.fromRectAndRadius(
+      hueBar,
+      Radius.circular(hueBar.width / 2),
+    );
+    final alphaRRect = RRect.fromRectAndRadius(
+      alphaBar,
+      Radius.circular(alphaBar.height / 2),
+    );
+
+    // 1. Saturation / Value rounded panel.
     final pureHue = HSVColor.fromAHSV(1, hue, 1, 1).toColor();
+    canvas.save();
+    canvas.clipRRect(squareRRect);
     canvas.drawRect(
       square,
       Paint()
@@ -189,21 +242,24 @@ class _ColorPickerPainter extends CustomPainter {
     canvas.drawRect(
       square,
       Paint()
-        ..shader = LinearGradient(
+        ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [Colors.transparent, Colors.black],
         ).createShader(square),
     );
+    canvas.restore();
 
-    // 2. Hue spectrum bar (red -> yellow -> green -> cyan -> blue -> magenta).
+    // 2. Vertical hue spectrum capsule bar.
+    canvas.save();
+    canvas.clipRRect(hueRRect);
     canvas.drawRect(
       hueBar,
       Paint()
-        ..shader = LinearGradient(
+        ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: const [
+          colors: [
             Color(0xFFFF0000),
             Color(0xFFFFFF00),
             Color(0xFF00FF00),
@@ -214,21 +270,18 @@ class _ColorPickerPainter extends CustomPainter {
           ],
         ).createShader(hueBar),
     );
+    canvas.restore();
 
-    // 3. Alpha bar over a checkerboard pattern.
-    const tile = 6.0;
-    for (double y = alphaBar.top; y < alphaBar.bottom; y += tile) {
-      for (double x = alphaBar.left; x < alphaBar.right; x += tile) {
-        final isLight = (((x - alphaBar.left) / tile).round() +
-                ((y - alphaBar.top) / tile).round())
-            .isEven;
-        canvas.drawRect(
-          Rect.fromLTWH(x, y, tile, tile),
-          Paint()..color = isLight ? surfaceVariant : outline,
-        );
-      }
-    }
+    // 3. Horizontal alpha capsule bar over a clipped checkerboard.
     final opaque = HSVColor.fromAHSV(1, hue, sat, val).toColor();
+    canvas.save();
+    canvas.clipRRect(alphaRRect);
+    _drawCheckerboard(
+      canvas,
+      alphaBar,
+      light: surfaceVariant,
+      dark: outline.withAlpha(90),
+    );
     canvas.drawRect(
       alphaBar,
       Paint()
@@ -238,38 +291,77 @@ class _ColorPickerPainter extends CustomPainter {
           colors: [opaque.withAlpha(0), opaque],
         ).createShader(alphaBar),
     );
+    canvas.restore();
 
-    // 4. Borders.
+    // 4. Subtle borders.
     final border = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1
-      ..color = outline;
-    canvas.drawRect(square, border);
-    canvas.drawRect(hueBar, border);
-    canvas.drawRect(alphaBar, border);
+      ..color = outline.withAlpha(140);
+    canvas.drawRRect(squareRRect, border);
+    canvas.drawRRect(hueRRect, border);
+    canvas.drawRRect(alphaRRect, border);
 
-    // 5. Draggable pointers.
-    void pointer(double x, double y) {
-      final center = Offset(x, y);
-      canvas.drawCircle(center, 10, Paint()..color = Colors.white);
+    // 5. Floating, color-filled draggable thumbs.
+    _drawThumb(
+      canvas,
+      Offset(
+        square.left + sat * square.width,
+        square.top + (1 - val) * square.height,
+      ),
+      fillColor: opaque,
+      isActive: activeRegion == _DragRegion.square,
+    );
+    _drawThumb(
+      canvas,
+      Offset(hueBar.center.dx, hueBar.top + (hue / 360) * hueBar.height),
+      fillColor: pureHue,
+      isActive: activeRegion == _DragRegion.hue,
+    );
+    _drawThumb(
+      canvas,
+      Offset(
+        alphaBar.left + (alpha / 255) * alphaBar.width,
+        alphaBar.center.dy,
+      ),
+      fillColor: opaque.withAlpha(alpha),
+      isActive: activeRegion == _DragRegion.alpha,
+    );
+  }
+
+  void _drawThumb(
+    Canvas canvas,
+    Offset center, {
+    required Color fillColor,
+    required bool isActive,
+  }) {
+    final radius = isActive ? 10.5 : 8.5;
+
+    if (isActive) {
       canvas.drawCircle(
         center,
-        10,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2
-          ..color = Colors.black,
+        radius + 4,
+        Paint()..color = fillColor.withAlpha(65),
       );
     }
 
-    pointer(
-      square.left + sat * square.width,
-      square.top + (1 - val) * square.height,
+    canvas.drawCircle(
+      center + const Offset(0, 1.5),
+      radius + 0.5,
+      Paint()
+        ..color = Colors.black.withAlpha(75)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5),
     );
-    pointer(hueBar.center.dx, square.top + (hue / 360) * square.height);
-    pointer(
-      square.left + (alpha / 255) * alphaBar.width,
-      alphaBar.center.dy,
+
+    canvas.drawCircle(center, radius, Paint()..color = Colors.white);
+    canvas.drawCircle(center, radius - 2.5, Paint()..color = fillColor);
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
+        ..color = Colors.black.withAlpha(45),
     );
   }
 
@@ -279,7 +371,118 @@ class _ColorPickerPainter extends CustomPainter {
         old.sat != sat ||
         old.val != val ||
         old.alpha != alpha ||
+        old.activeRegion != activeRegion ||
         old.outline != outline ||
         old.surfaceVariant != surfaceVariant;
   }
+}
+
+void _drawCheckerboard(
+  Canvas canvas,
+  Rect rect, {
+  required Color light,
+  required Color dark,
+  double tile = 6.0,
+}) {
+  canvas.drawRect(rect, Paint()..color = light);
+  final darkPaint = Paint()..color = dark;
+  final rows = (rect.height / tile).ceil();
+  final cols = (rect.width / tile).ceil();
+  for (int row = 0; row < rows; row++) {
+    for (int col = 0; col < cols; col++) {
+      if ((row + col).isOdd) {
+        canvas.drawRect(
+          Rect.fromLTWH(
+            rect.left + col * tile,
+            rect.top + row * tile,
+            tile,
+            tile,
+          ),
+          darkPaint,
+        );
+      }
+    }
+  }
+}
+
+/// Rounded checkerboard-backed color swatch for transparent/opaque previews.
+class CheckerboardSwatch extends StatelessWidget {
+  final Color? color;
+  final double? width;
+  final double? height;
+  final double borderRadius;
+  final Widget? emptyChild;
+
+  const CheckerboardSwatch({
+    super.key,
+    required this.color,
+    this.width,
+    this.height,
+    this.borderRadius = 12,
+    this.emptyChild,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(borderRadius);
+
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(
+          color: colorScheme.outlineVariant,
+          width: 1,
+        ),
+        boxShadow: [
+          if (color != null && ((color!.value >> 24) & 0xFF) > 0)
+            BoxShadow(
+              color: color!.withAlpha(55),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(
+          (borderRadius - 1).clamp(0.0, double.infinity),
+        ),
+        child: CustomPaint(
+          painter: _CheckerSwatchPainter(
+            light: colorScheme.surfaceContainerHighest,
+            dark: colorScheme.outlineVariant,
+            overlay: color,
+          ),
+          child: color == null ? Center(child: emptyChild) : const SizedBox.expand(),
+        ),
+      ),
+    );
+  }
+}
+
+class _CheckerSwatchPainter extends CustomPainter {
+  final Color light;
+  final Color dark;
+  final Color? overlay;
+
+  const _CheckerSwatchPainter({
+    required this.light,
+    required this.dark,
+    required this.overlay,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    _drawCheckerboard(canvas, rect, light: light, dark: dark);
+    if (overlay != null) {
+      canvas.drawRect(rect, Paint()..color = overlay!);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CheckerSwatchPainter old) =>
+      old.light != light || old.dark != dark || old.overlay != overlay;
 }

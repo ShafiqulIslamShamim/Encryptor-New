@@ -13,6 +13,7 @@ import '../../services/conversion_manager.dart';
 import '../../services/converters/color_converters.dart';
 import '../../services/password_manager.dart';
 import '../../services/preference_keys.dart';
+import '../../widgets/custom_color_picker_view.dart';
 import '../../widgets/number_result_view.dart';
 import '../settings/settings_screen.dart';
 import 'color_picker_dialog.dart';
@@ -495,8 +496,8 @@ class _ConversionDetailScreenState extends State<ConversionDetailScreen> {
               // Color Swatch Bar (for Color converters)
               if (ConversionLabels.isColorMode(_index))
                 _ColorPreviewCard(
+                  parsedColor: parsedColor,
                   highlight: highlight,
-                  hexText: _inputController.text,
                   onPickColor: _pickColor,
                 ),
 
@@ -599,75 +600,114 @@ class _ConversionDetailScreenState extends State<ConversionDetailScreen> {
 }
 
 class _ColorPreviewCard extends StatelessWidget {
+  final int? parsedColor;
   final Color? highlight;
-  final String hexText;
   final VoidCallback onPickColor;
 
   const _ColorPreviewCard({
+    required this.parsedColor,
     required this.highlight,
-    required this.hexText,
     required this.onPickColor,
   });
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final color = highlight ?? Colors.transparent;
+    final argb = parsedColor;
+    final hexLabel = argb != null
+        ? ColorConverters.formatArgbHex(argb, uppercase: true)
+        : null;
+    final details = argb != null
+        ? 'RGB(${ColorConverters.red(argb)}, '
+            '${ColorConverters.green(argb)}, '
+            '${ColorConverters.blue(argb)}) · '
+            '${(ColorConverters.alpha(argb) * 100 / 255).round()}% alpha'
+        : 'Tap to open color picker';
 
-    return Container(
-      height: 58,
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
       margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colorScheme.outlineVariant),
+        color: highlight != null
+            ? Color.alphaBlend(
+                highlight!.withAlpha(18),
+                colorScheme.surfaceContainerLowest,
+              )
+            : colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: highlight != null
+              ? highlight!.withAlpha(110)
+              : colorScheme.outlineVariant,
+        ),
       ),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: colorScheme.outline.withAlpha(120),
-                width: 1.5,
-              ),
-              boxShadow: [
-                if (highlight != null)
-                  BoxShadow(
-                    color: color.withAlpha(80),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onPickColor,
+          borderRadius: BorderRadius.circular(18),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                CheckerboardSwatch(
+                  color: highlight,
+                  width: 42,
+                  height: 42,
+                  borderRadius: 12,
+                  emptyChild: Icon(
+                    Icons.palette_outlined,
+                    size: 20,
+                    color: colorScheme.onSurfaceVariant,
                   ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        hexLabel ?? 'Select or enter a color',
+                        style: TextStyle(
+                          fontSize: hexLabel != null ? 14 : 13.5,
+                          fontFamily: hexLabel != null ? 'monospace' : null,
+                          fontWeight: FontWeight.bold,
+                          color: colorScheme.onSurface,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        details,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.tonalIcon(
+                  onPressed: onPickColor,
+                  icon: const Icon(Icons.colorize_rounded, size: 16),
+                  label: const Text('Pick'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              highlight != null ? 'Preview: $hexText' : 'Select or enter a color',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: colorScheme.onSurface,
-              ),
-            ),
-          ),
-          OutlinedButton.icon(
-            onPressed: onPickColor,
-            icon: const Icon(Icons.colorize_rounded, size: 16),
-            label: const Text('Picker'),
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
