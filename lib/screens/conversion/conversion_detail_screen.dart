@@ -901,10 +901,9 @@ class _ModernConversionCard extends StatelessWidget {
           // Action Toolbar Bar
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
+            child: _CardActionToolbar(
+              colorScheme: colorScheme,
+              buttons: [
                 _CardActionButton(
                   icon: Icons.copy_rounded,
                   label: 'Copy',
@@ -949,6 +948,202 @@ class _ModernConversionCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Horizontal single-line action toolbar with left/right scroll arrow indicators
+/// when the buttons overflow the available card width.
+class _CardActionToolbar extends StatefulWidget {
+  final ColorScheme colorScheme;
+  final List<Widget> buttons;
+
+  const _CardActionToolbar({
+    required this.colorScheme,
+    required this.buttons,
+  });
+
+  @override
+  State<_CardActionToolbar> createState() => _CardActionToolbarState();
+}
+
+class _CardActionToolbarState extends State<_CardActionToolbar> {
+  late final ScrollController _scrollController;
+  bool _canScrollLeft = false;
+  bool _canScrollRight = false;
+  double? _lastMaxWidth;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController = ScrollController()..addListener(_updateScrollIndicators);
+    _scheduleIndicatorUpdate();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _scheduleIndicatorUpdate();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CardActionToolbar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.buttons.length != oldWidget.buttons.length) {
+      _scheduleIndicatorUpdate();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_updateScrollIndicators);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scheduleIndicatorUpdate() {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateScrollIndicators());
+  }
+
+  void _updateScrollIndicators() {
+    if (!mounted || !_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    // Small epsilon avoids floating-point subpixel jitter at scroll bounds.
+    final canLeft = position.pixels > 1.0;
+    final canRight = position.pixels < position.maxScrollExtent - 1.0;
+    if (canLeft != _canScrollLeft || canRight != _canScrollRight) {
+      setState(() {
+        _canScrollLeft = canLeft;
+        _canScrollRight = canRight;
+      });
+    }
+  }
+
+  void _scrollBy(int direction) {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final step = (position.viewportDimension * 0.6).clamp(80.0, 220.0);
+    final target = (position.pixels + direction * step)
+        .clamp(0.0, position.maxScrollExtent);
+    _scrollController.animateTo(
+      target,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cardColor = widget.colorScheme.surfaceContainerLowest;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (_lastMaxWidth != constraints.maxWidth) {
+          _lastMaxWidth = constraints.maxWidth;
+          _scheduleIndicatorUpdate();
+        }
+
+        return Stack(
+          alignment: Alignment.centerLeft,
+          children: [
+            SingleChildScrollView(
+              controller: _scrollController,
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (int i = 0; i < widget.buttons.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    widget.buttons[i],
+                  ],
+                ],
+              ),
+            ),
+            if (_canScrollLeft)
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                child: _buildArrowOverlay(
+                  isLeft: true,
+                  cardColor: cardColor,
+                  onTap: () => _scrollBy(-1),
+                ),
+              ),
+            if (_canScrollRight)
+              Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                child: _buildArrowOverlay(
+                  isLeft: false,
+                  cardColor: cardColor,
+                  onTap: () => _scrollBy(1),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildArrowOverlay({
+    required bool isLeft,
+    required Color cardColor,
+    required VoidCallback onTap,
+  }) {
+    final colorScheme = widget.colorScheme;
+    final fadeStrip = IgnorePointer(
+      child: Container(
+        width: 18,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: isLeft ? Alignment.centerLeft : Alignment.centerRight,
+            end: isLeft ? Alignment.centerRight : Alignment.centerLeft,
+            colors: [cardColor, cardColor.withAlpha(0)],
+          ),
+        ),
+      ),
+    );
+
+    final arrowButton = ColoredBox(
+      color: cardColor,
+      child: Center(
+        child: Tooltip(
+          message: isLeft ? 'Scroll left' : 'Scroll right',
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceContainerHigh.withAlpha(200),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: colorScheme.outlineVariant.withAlpha(100),
+                    width: 0.8,
+                  ),
+                ),
+                child: Icon(
+                  isLeft
+                      ? Icons.chevron_left_rounded
+                      : Icons.chevron_right_rounded,
+                  size: 16,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: isLeft ? [arrowButton, fadeStrip] : [fadeStrip, arrowButton],
     );
   }
 }
