@@ -100,16 +100,18 @@ class _EncryptorAppState extends State<EncryptorApp> {
             final selectedColor = themeController.color.value;
             final isAmoled = themeController.isAmoled.value;
 
+            final dynamicSeed = lightDynamic?.primary ?? darkDynamic?.primary;
+
             final lightScheme = createColorScheme(
               brightness: Brightness.light,
               selectedColor: selectedColor,
-              dynamicScheme: lightDynamic,
+              dynamicSeed: dynamicSeed,
             );
 
             final darkScheme = createColorScheme(
               brightness: Brightness.dark,
               selectedColor: selectedColor,
-              dynamicScheme: darkDynamic,
+              dynamicSeed: dynamicSeed,
             );
 
             final effectiveDarkScheme = isAmoled
@@ -205,19 +207,15 @@ class _EncryptorAppState extends State<EncryptorApp> {
   ColorScheme createColorScheme({
     required Brightness brightness,
     required AppThemeColor selectedColor,
-    required ColorScheme? dynamicScheme,
+    required Color? dynamicSeed,
   }) {
-    if (selectedColor == AppThemeColor.dynamic && dynamicScheme != null) {
-      return dynamicScheme;
-    }
-
     final seedColor = switch (selectedColor) {
       AppThemeColor.emerald => Colors.green,
       AppThemeColor.blossom => Colors.pink,
       AppThemeColor.ocean => Colors.blue,
       AppThemeColor.amber => Colors.amber,
       AppThemeColor.coral => Colors.deepOrange,
-      AppThemeColor.dynamic => Colors.pink,
+      AppThemeColor.dynamic => dynamicSeed ?? Colors.pink,
     };
 
     return ColorScheme.fromSeed(seedColor: seedColor, brightness: brightness);
