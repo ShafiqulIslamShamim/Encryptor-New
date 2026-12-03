@@ -422,9 +422,11 @@ class _CategoryCard extends StatelessWidget {
               ),
             ),
           ),
-          if (category.isExpanded)
+          if (category.isExpanded && category.items.isNotEmpty) ...[
+            const SizedBox(height: 10),
             for (final item in category.items)
               _OptionCard(item: item, onTap: () => onItemTap(item)),
+          ],
         ],
       ),
     );
